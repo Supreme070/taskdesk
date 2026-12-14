@@ -1,0 +1,35 @@
+name: privatescan benchmark
+# Asks kit/lib/privatescan.mjs, on upstream master and on open PR #2766, which of 40+ fake credential
+# formats it catches in six contexts, and which harmless strings it flags. All credentials are fake and built at run time.
+on:
+  push:
+    branches: [bench/privatescan]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Upstream master and PR #2766
+        run: |
+          git clone -q --depth 1 https://github.com/taskdeskdev/taskdesk.git /tmp/master
+          git clone -q --depth 1 https://github.com/taskdeskdev/taskdesk.git /tmp/pr2766
+          cd /tmp/pr2766 && git fetch -q --depth 1 origin pull/2766/head && git checkout -q FETCH_HEAD
+      - name: Benchmark, seed 1, with the real CLI cross-checked
+        run: node bench/privatescan-bench.mjs --cli master=/tmp/master pr2766=/tmp/pr2766 | tee seed-1.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Seeds 2 and 3 (random characters change; tables should not)
+        run: |
+          for s in 2 3; do
+            node bench/privatescan-bench.mjs --seed=$s master=/tmp/master pr2766=/tmp/pr2766 > seed-$s.md
+            if diff <(grep '^|' seed-1.md) <(grep '^|' seed-$s.md) > seed-$s.diff; then echo "- seed $s: same tables" ; else echo "- seed $s: tables differ (see artifact)"; fi | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: privatescan-bench
+          path: seed-*
